@@ -1,0 +1,16 @@
+services:
+  nexus-read-proxy:
+    image: nginx:alpine
+    container_name: nexus-read-proxy
+    restart: unless-stopped
+
+    ports:
+      - "4873:80"
+
+    environment:
+      NEXUS_HOST: ${NEXUS_HOST}
+      NEXUS_REPOSITORY: ${NEXUS_REPOSITORY}
+      NEXUS_AUTH: ${NEXUS_AUTH}
+
+    volumes:
+       - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro

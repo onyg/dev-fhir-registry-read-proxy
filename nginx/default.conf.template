@@ -1,0 +1,133 @@
+log_format proxy_debug
+    '$remote_addr - [$time_local] '
+    '"$request" '
+    'status=$status '
+    'original="$request_uri" '
+    'proxied="$proxy_target" '
+    'upstream="$upstream_addr" '
+    'upstream_status="$upstream_status"';
+
+access_log /var/log/nginx/access.log proxy_debug;
+error_log /var/log/nginx/error.log info;
+
+
+server {
+    listen 80;
+    server_name _;
+
+    client_max_body_size 0;
+
+
+    #
+    # Firely tarball request
+    #
+    # Example:
+    #
+    # /de.gematik.ti/-/de.gematik.ti-1.4.0-ballot.2.tgz
+    #
+    # First try the original npm path on Nexus.
+    #
+    location ~ ^/([^/]+)/-/([^/]+)\.tgz$ {
+        limit_except GET HEAD {
+            deny all;
+        }
+
+        set $proxy_target "/repository/${NEXUS_REPOSITORY}$request_uri";
+
+        rewrite ^ /repository/${NEXUS_REPOSITORY}$uri break;
+
+        proxy_pass https://${NEXUS_HOST};
+
+        proxy_set_header Host ${NEXUS_HOST};
+        proxy_set_header Authorization "${NEXUS_AUTH}";
+
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${NEXUS_HOST};
+
+        proxy_http_version 1.1;
+
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_hide_header WWW-Authenticate;
+
+        #
+        # If Nexus does not know the standard npm tarball path,
+        # try the FHIR/Nexus package path.
+        #
+        proxy_intercept_errors on;
+        error_page 404 = @fhir_tarball_fallback;
+    }
+
+
+    #
+    # Firely -> Nexus tarball compatibility fallback
+    #
+    # Firely:
+    #
+    # /de.gematik.ti/-/de.gematik.ti-1.4.0-ballot.2.tgz
+    #
+    # Nexus:
+    #
+    # /repository/allnpmRepos/de.gematik.ti/-/1.4.0-ballot.2
+    #
+    location @fhir_tarball_fallback {
+
+        set $package "";
+        set $version "";
+
+        if ($request_uri ~ ^/([^/]+)/-/\1-(.+)\.tgz$) {
+            set $package $1;
+            set $version $2;
+        }
+
+        set $proxy_target "/repository/${NEXUS_REPOSITORY}/$package/-/$version";
+
+        rewrite ^ /repository/${NEXUS_REPOSITORY}/$package/-/$version break;
+
+        proxy_pass https://${NEXUS_HOST};
+
+        proxy_set_header Host ${NEXUS_HOST};
+        proxy_set_header Authorization "${NEXUS_AUTH}";
+
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${NEXUS_HOST};
+
+        proxy_http_version 1.1;
+
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_hide_header WWW-Authenticate;
+    }
+
+
+    #
+    # Normal npm metadata/read requests
+    #
+    location / {
+        limit_except GET HEAD {
+            deny all;
+        }
+
+        set $proxy_target "/repository/${NEXUS_REPOSITORY}$request_uri";
+
+        proxy_pass https://${NEXUS_HOST}/repository/${NEXUS_REPOSITORY}/;
+
+        proxy_set_header Host ${NEXUS_HOST};
+        proxy_set_header Authorization "${NEXUS_AUTH}";
+
+        proxy_ssl_server_name on;
+        proxy_ssl_name ${NEXUS_HOST};
+
+        proxy_http_version 1.1;
+
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_hide_header WWW-Authenticate;
+    }
+}
